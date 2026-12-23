@@ -1,0 +1,565 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Cíclope: Defensa Celeste</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: #060914; color: #eef4ff;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      touch-action: none;
+    }
+    #gameCanvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; z-index: 1; }
+    #cyclopsRig {
+      position: fixed; left: 50%; bottom: 64px;
+      width: 210px; height: 210px;
+      transform: translateX(-50%);
+      transform-origin: 50% 82%;
+      pointer-events: none; z-index: 3;
+      filter: drop-shadow(0 12px 24px rgba(0, 0, 0, 0.72));
+    }
+    .hud-top {
+      position: fixed; top: 12px; left: 12px; right: 12px;
+      display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between;
+      z-index: 5; pointer-events: none;
+    }
+    .hud-group { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; pointer-events: auto; }
+    .pill {
+      background: rgba(10, 16, 34, 0.78); border: 1px solid rgba(130, 180, 255, 0.25);
+      backdrop-filter: blur(8px); border-radius: 999px;
+      padding: 6px 12px; font-size: 13px; font-weight: 600;
+      display: flex; align-items: center; gap: 6px;
+    }
+    .bar-wrap { width: 110px; height: 9px; background: rgba(255,255,255,0.12); border-radius: 999px; overflow: hidden; }
+    .bar-fill { height: 100%; width: 100%; transition: width 0.15s ease; }
+    .shield-fill { background: linear-gradient(90deg, #ff4d6d, #38bdf8); }
+    .nova-fill { width: 0%; background: linear-gradient(90deg, #f59e0b, #ff2a55, #38ffff); }
+    button {
+      background: rgba(18, 28, 58, 0.9); color: #eef4ff;
+      border: 1px solid rgba(130, 180, 255, 0.35); border-radius: 10px;
+      padding: 7px 12px; font-size: 13px; font-weight: 700; cursor: pointer;
+      transition: transform 0.08s ease, background 0.15s ease, box-shadow 0.15s ease;
+    }
+    button:hover { background: rgba(34, 52, 102, 0.95); }
+    button:active { transform: scale(0.96); }
+    button.active { background: #2563eb; border-color: #93c5fd; box-shadow: 0 0 14px rgba(59,130,246,0.6); }
+    button.nova-ready {
+      background: linear-gradient(90deg, #ff2a55, #ff9900);
+      border-color: #fff3a1; color: #fff;
+      box-shadow: 0 0 22px rgba(255, 90, 60, 0.9);
+      animation: pulseNova 0.7s infinite alternate;
+    }
+    @keyframes pulseNova { from { transform: scale(1); } to { transform: scale(1.06); } }
+    .hud-bottom {
+      position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%);
+      display: flex; flex-wrap: wrap; justify-content: center; gap: 8px;
+      z-index: 5; width: calc(100% - 24px); max-width: 720px;
+    }
+    .overlay {
+      position: fixed; inset: 0; z-index: 10;
+      display: flex; align-items: center; justify-content: center;
+      background: rgba(5, 8, 20, 0.82); backdrop-filter: blur(8px); padding: 18px;
+    }
+    .overlay.hidden { display: none; }
+    .card {
+      width: 100%; max-width: 480px;
+      background: rgba(12, 19, 40, 0.95); border: 1px solid rgba(130, 180, 255, 0.3);
+      border-radius: 20px; padding: 24px; text-align: center;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.7);
+    }
+    .card h1 { font-size: 26px; margin-bottom: 6px; letter-spacing: 0.5px; }
+    .card p { color: #b6c7e6; font-size: 14px; margin-bottom: 16px; line-height: 1.45; }
+    .diff-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 16px; }
+    .diff-btn { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px; }
+    .diff-btn small { font-size: 11px; opacity: 0.8; font-weight: 500; }
+    .start-btn {
+      width: 100%; padding: 13px; font-size: 16px;
+      background: linear-gradient(90deg, #ef4444, #f97316); border: none; color: #fff;
+    }
+    .stats-row { display: flex; justify-content: space-around; margin: 12px 0 18px; font-size: 14px; color: #cbd5e1; }
+  </style>
+</head>
+<body>
+  <canvas id="gameCanvas"></canvas>
+
+  <svg id="cyclopsRig" viewBox="0 0 220 220" aria-hidden="true">
+    <defs>
+      <linearGradient id="cowlGrad" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#1e40af" />
+        <stop offset="55%" stop-color="#172554" />
+        <stop offset="100%" stop-color="#090d1e" />
+      </linearGradient>
+      <linearGradient id="suitTorso" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stop-color="#1d4ed8" />
+        <stop offset="65%" stop-color="#1e3a8a" />
+        <stop offset="100%" stop-color="#0f172a" />
+      </linearGradient>
+      <linearGradient id="strapYellow" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stop-color="#fde047" />
+        <stop offset="100%" stop-color="#ca8a04" />
+      </linearGradient>
+      <linearGradient id="visorRuby" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0%" stop-color="#991b1b" />
+        <stop offset="22%" stop-color="#ff2a55" />
+        <stop offset="50%" stop-color="#ff9900" />
+        <stop offset="78%" stop-color="#ff2a55" />
+        <stop offset="100%" stop-color="#991b1b" />
+      </linearGradient>
+      <filter id="visorBloom" x="-30%" y="-30%" width="160%" height="160%">
+        <feGaussianBlur stdDeviation="3.5" result="blur" />
+        <feMerge>
+          <feMergeNode in="blur" />
+          <feMergeNode in="SourceGraphic" />
+        </feMerge>
+      </filter>
+    </defs>
+
+    <!-- Torso y hombros clásicos -->
+    <path d="M26 220 Q34 156 68 144 L90 138 L130 138 L152 144 Q186 156 194 220 Z" fill="url(#suitTorso)" stroke="#60a5fa" stroke-width="2" />
+    <path d="M58 158 Q84 182 108 168 M162 158 Q136 182 112 168" fill="none" stroke="#090d1e" stroke-width="3" opacity="0.65" />
+
+    <!-- Correas amarillas cruzadas en Y -->
+    <path d="M60 148 L108 184 L158 148" fill="none" stroke="#090d1e" stroke-width="14" stroke-linejoin="round" />
+    <path d="M60 148 L108 184 L158 148" fill="none" stroke="url(#strapYellow)" stroke-width="9" stroke-linejoin="round" />
+    <line x1="108" y1="184" x2="108" y2="220" stroke="#090d1e" stroke-width="14" />
+    <line x1="108" y1="184" x2="108" y2="220" stroke="url(#strapYellow)" stroke-width="9" />
+
+    <!-- Broche circular del arnés -->
+    <circle cx="108" cy="184" r="13" fill="#eab308" stroke="#090d1e" stroke-width="3" />
+    <circle cx="108" cy="184" r="7.5" fill="#dc2626" />
+
+    <!-- Cuello alto de la capucha -->
+    <path d="M84 126 L80 156 Q110 166 140 156 L136 126 Z" fill="#172554" stroke="#3b82f6" stroke-width="1.5" />
+
+    <!-- Cabeza y mandíbula esculpida -->
+    <path d="M68 78 Q68 34 110 34 Q152 34 152 78 L148 112 Q142 134 123 144 L97 144 Q78 134 72 112 Z" fill="url(#cowlGrad)" stroke="#93c5fd" stroke-width="2" />
+
+    <!-- Cresta / costillas superiores de la capucha -->
+    <path d="M72 72 Q110 44 148 72" fill="none" stroke="#facc15" stroke-width="3.5" opacity="0.85" />
+    <path d="M88 54 L84 72 M110 46 L110 68 M132 54 L136 72" stroke="#60a5fa" stroke-width="2" opacity="0.7" />
+
+    <!-- Sombra sutil de nariz y pómulos bajo el visor -->
+    <path d="M110 98 L105 117 Q110 121 116 117" fill="none" stroke="#090d1e" stroke-width="2.5" stroke-linecap="round" opacity="0.75" />
+
+    <!-- Marco metálico del visor -->
+    <path d="M61 79 Q110 71 159 79 L162 100 Q110 107 58 100 Z" fill="#090d1e" stroke="#facc15" stroke-width="3" stroke-linejoin="round" />
+    <rect x="65" y="81" width="90" height="17" rx="4" fill="#1f0710" />
+
+    <!-- Cristal rubí con brillo -->
+    <rect id="visorGlow" x="68" y="83" width="84" height="13" rx="3" fill="url(#visorRuby)" filter="url(#visorBloom)" opacity="0.85" />
+    <line x1="74" y1="86" x2="146" y2="86" stroke="#ffe4e6" stroke-width="1.6" opacity="0.65" stroke-linecap="round" />
+  </svg>
+
+  <div class="hud-top">
+    <div class="hud-group">
+      <div class="pill">PTS <span id="scoreVal">0</span></div>
+      <div class="pill">COMBO <span id="comboVal">x1</span></div>
+      <div class="pill">OLEADA <span id="waveVal">1</span></div>
+      <div class="pill">
+        ESCUDO
+        <div class="bar-wrap"><div id="shieldBar" class="bar-fill shield-fill"></div></div>
+        <span id="shieldVal">100</span>
+      </div>
+      <div class="pill">
+        NOVA
+        <div class="bar-wrap"><div id="novaBar" class="bar-fill nova-fill"></div></div>
+        <span id="novaVal">0%</span>
+      </div>
+    </div>
+    <div class="hud-group">
+      <button id="autoBtn" type="button">AUTO-FUEGO: OFF</button>
+      <button id="pauseBtn" type="button">PAUSA</button>
+      <button id="soundBtn" type="button">SONIDO: ON</button>
+    </div>
+  </div>
+
+  <div class="hud-bottom">
+    <button class="lvl-btn active" data-lvl="1" type="button">1 · Chispa</button>
+    <button class="lvl-btn" data-lvl="2" type="button">2 · Doble</button>
+    <button class="lvl-btn" data-lvl="3" type="button">3 · Arco</button>
+    <button class="lvl-btn" data-lvl="4" type="button">4 · Pesado</button>
+    <button id="novaBtn" type="button">5 · ¡SÚPER NOVA!</button>
+  </div>
+
+  <div id="overlay" class="overlay">
+    <div class="card">
+      <h1 id="overlayTitle">CÍCLOPE: DEFENSA CELESTE</h1>
+      <p id="overlayDesc">Apunta con el ratón o el dedo para destruir meteoritos, drones y misiles antes de que rompan el escudo.</p>
+      <div class="diff-grid" id="diffGrid">
+        <button class="diff-btn" data-diff="cadet">Cadete<small>Fácil · Récord: <span class="rec">0</span></small></button>
+        <button class="diff-btn active" data-diff="xmen">X-Men<small>Normal · Récord: <span class="rec">0</span></small></button>
+        <button class="diff-btn" data-diff="sentinel">Centinela<small>Difícil · Récord: <span class="rec">0</span></small></button>
+        <button class="diff-btn" data-diff="apocalypse">Apocalipsis<small>Pesadilla · Récord: <span class="rec">0</span></small></button>
+      </div>
+      <div class="stats-row" id="endStats" style="display:none;">
+        <div>Puntos: <strong id="finalScore">0</strong></div>
+        <div>Oleada: <strong id="finalWave">1</strong></div>
+        <div>Récord: <strong id="finalRecord">0</strong></div>
+      </div>
+      <button id="startBtn" class="start-btn" type="button">JUGAR</button>
+    </div>
+  </div>
+
+  <script>
+    const DIFFS = {
+      cadet:      { label: 'Cadete',      speed: 0.72, spawn: 1.35, shield: 140, novaGain: 1.35, mult: 0.8,  sky: '#071326' },
+      xmen:       { label: 'X-Men',       speed: 1.0,  spawn: 1.0,  shield: 100, novaGain: 1.0,  mult: 1.0,  sky: '#060914' },
+      sentinel:   { label: 'Centinela',   speed: 1.32, spawn: 0.76, shield: 85,  novaGain: 0.85, mult: 1.35, sky: '#16091c' },
+      apocalypse: { label: 'Apocalipsis', speed: 1.65, spawn: 0.58, shield: 70,  novaGain: 0.72, mult: 1.8,  sky: '#22060c' }
+    };
+
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const rig = document.getElementById('cyclopsRig');
+    const visorGlow = document.getElementById('visorGlow');
+
+    let w = 0, h = 0, dpr = 1;
+    function resize() {
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      w = window.innerWidth; h = window.innerHeight;
+      canvas.width = w * dpr; canvas.height = h * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    let audioCtx = null, soundOn = true;
+    function playTone(freq, dur, type = 'sawtooth', vol = 0.06) {
+      if (!soundOn) return;
+      try {
+        audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        const o = audioCtx.createOscillator();
+        const g = audioCtx.createGain();
+        o.type = type; o.frequency.value = freq;
+        g.gain.setValueAtTime(vol, audioCtx.currentTime);
+        g.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + dur);
+        o.connect(g); g.connect(audioCtx.destination);
+        o.start(); o.stop(audioCtx.currentTime + dur);
+      } catch (_) {}
+    }
+
+    const state = {
+      running: false, paused: false, diff: 'xmen',
+      score: 0, combo: 1, comboTimer: 0, wave: 1, waveKills: 0,
+      shield: 100, maxShield: 100, nova: 0, novaActive: 0,
+      beamLevel: 1, firing: false, autoFire: false,
+      pointerX: w * 0.5, pointerY: h * 0.3,
+      shake: 0, spawnTimer: 0,
+      enemies: [], particles: [], shockwaves: []
+    };
+
+    const records = JSON.parse(localStorage.getItem('cyclops_records_v1') || '{}');
+    function updateRecordLabels() {
+      document.querySelectorAll('.diff-btn').forEach(btn => {
+        const k = btn.dataset.diff;
+        btn.querySelector('.rec').textContent = records[k] || 0;
+        btn.classList.toggle('active', k === state.diff);
+      });
+    }
+    updateRecordLabels();
+
+    function getOrigin() {
+      return { x: w * 0.5, y: h - 134 };
+    }
+
+    function setPointer(clientX, clientY) {
+      state.pointerX = clientX;
+      state.pointerY = Math.min(clientY, h - 110);
+      const o = getOrigin();
+      const angleDeg = (Math.atan2(state.pointerY - o.y, state.pointerX - o.x) * 180) / Math.PI + 90;
+      const clamped = Math.max(-55, Math.min(55, angleDeg));
+      rig.style.transform = `translateX(-50%) rotate(${clamped * 0.45}deg)`;
+    }
+
+    window.addEventListener('pointermove', e => setPointer(e.clientX, e.clientY));
+    window.addEventListener('pointerdown', e => {
+      if (e.target.closest('button') || e.target.closest('.overlay')) return;
+      setPointer(e.clientX, e.clientY);
+      state.firing = true;
+    });
+    window.addEventListener('pointerup', () => { state.firing = false; });
+    window.addEventListener('keydown', e => {
+      if (['1','2','3','4'].includes(e.key)) setBeamLevel(Number(e.key));
+      if (e.code === 'Space') { e.preventDefault(); triggerNova(); }
+      if (e.key.toLowerCase() === 'p') togglePause();
+    });
+
+    function setBeamLevel(lvl) {
+      state.beamLevel = lvl;
+      document.querySelectorAll('.lvl-btn').forEach(b => b.classList.toggle('active', Number(b.dataset.lvl) === lvl));
+    }
+    document.querySelectorAll('.lvl-btn').forEach(b => b.addEventListener('click', () => setBeamLevel(Number(b.dataset.lvl))));
+
+    document.querySelectorAll('.diff-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.diff = btn.dataset.diff;
+        updateRecordLabels();
+      });
+    });
+
+    document.getElementById('autoBtn').addEventListener('click', e => {
+      state.autoFire = !state.autoFire;
+      e.target.textContent = `AUTO-FUEGO: ${state.autoFire ? 'ON' : 'OFF'}`;
+      e.target.classList.toggle('active', state.autoFire);
+    });
+
+    function togglePause() {
+      if (!state.running) return;
+      state.paused = !state.paused;
+      document.getElementById('pauseBtn').textContent = state.paused ? 'REANUDAR' : 'PAUSA';
+    }
+    document.getElementById('pauseBtn').addEventListener('click', togglePause);
+
+    document.getElementById('soundBtn').addEventListener('click', e => {
+      soundOn = !soundOn;
+      e.target.textContent = `SONIDO: ${soundOn ? 'ON' : 'OFF'}`;
+    });
+
+    function triggerNova() {
+      if (!state.running || state.paused || state.nova < 100) return;
+      state.nova = 0;
+      state.novaActive = 1.1;
+      state.shake = 26;
+      playTone(110, 0.55, 'sawtooth', 0.14);
+      const o = getOrigin();
+      state.shockwaves.push({ x: o.x, y: o.y, r: 20, maxR: Math.max(w, h) * 1.15, alpha: 1 });
+      state.enemies.forEach(en => {
+        spawnExplosion(en.x, en.y, '#ff9900', 14);
+        state.score += Math.round(en.pts * DIFFS[state.diff].mult);
+      });
+      state.enemies = [];
+      syncHud();
+    }
+    document.getElementById('novaBtn').addEventListener('click', triggerNova);
+
+    function startGame() {
+      const cfg = DIFFS[state.diff];
+      state.running = true; state.paused = false;
+      state.score = 0; state.combo = 1; state.comboTimer = 0;
+      state.wave = 1; state.waveKills = 0;
+      state.maxShield = cfg.shield; state.shield = cfg.shield;
+      state.nova = 0; state.novaActive = 0; state.shake = 0;
+      state.enemies = []; state.particles = []; state.shockwaves = [];
+      document.getElementById('overlay').classList.add('hidden');
+      document.getElementById('pauseBtn').textContent = 'PAUSA';
+      syncHud();
+    }
+    document.getElementById('startBtn').addEventListener('click', startGame);
+
+    function spawnEnemy() {
+      const cfg = DIFFS[state.diff];
+      const roll = Math.random();
+      const type = roll < 0.5 ? 'meteor' : roll < 0.78 ? 'drone' : roll < 0.92 ? 'missile' : 'cell';
+      const radius = type === 'meteor' ? 24 : type === 'drone' ? 20 : type === 'missile' ? 14 : 16;
+      state.enemies.push({
+        type,
+        x: 36 + Math.random() * (w - 72),
+        y: -30,
+        vx: (Math.random() - 0.5) * (type === 'drone' ? 120 : 40),
+        vy: (65 + state.wave * 9 + Math.random() * 45) * cfg.speed,
+        r: radius,
+        hp: type === 'meteor' ? 35 : type === 'drone' ? 25 : type === 'missile' ? 12 : 1,
+        pts: type === 'cell' ? 50 : type === 'meteor' ? 100 : type === 'drone' ? 150 : 120
+      });
+    }
+
+    function spawnExplosion(x, y, color, count = 18) {
+      for (let i = 0; i < count; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const sp = 60 + Math.random() * 240;
+        state.particles.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 0.45 + Math.random() * 0.35, color });
+      }
+    }
+
+    function syncHud() {
+      document.getElementById('scoreVal').textContent = state.score;
+      document.getElementById('comboVal').textContent = `x${state.combo}`;
+      document.getElementById('waveVal').textContent = state.wave;
+      const sPct = Math.max(0, (state.shield / state.maxShield) * 100);
+      document.getElementById('shieldBar').style.width = `${sPct}%`;
+      document.getElementById('shieldVal').textContent = Math.max(0, Math.ceil(state.shield));
+      const nPct = Math.min(100, Math.floor(state.nova));
+      document.getElementById('novaBar').style.width = `${nPct}%`;
+      document.getElementById('novaVal').textContent = `${nPct}%`;
+      const novaBtn = document.getElementById('novaBtn');
+      novaBtn.classList.toggle('nova-ready', nPct >= 100);
+    }
+
+    function gameOver() {
+      state.running = false;
+      const prev = records[state.diff] || 0;
+      const best = Math.max(prev, state.score);
+      records[state.diff] = best;
+      localStorage.setItem('cyclops_records_v1', JSON.stringify(records));
+      updateRecordLabels();
+      document.getElementById('overlayTitle').textContent = 'ESCUDO DESTRUIDO';
+      document.getElementById('overlayDesc').textContent = `Modo ${DIFFS[state.diff].label} completado.`;
+      document.getElementById('endStats').style.display = 'flex';
+      document.getElementById('finalScore').textContent = state.score;
+      document.getElementById('finalWave').textContent = state.wave;
+      document.getElementById('finalRecord').textContent = best;
+      document.getElementById('startBtn').textContent = 'REINTENTAR';
+      document.getElementById('overlay').classList.remove('hidden');
+    }
+
+    let lastTime = performance.now();
+    function loop(now) {
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+
+      const cfg = DIFFS[state.diff];
+      ctx.fillStyle = cfg.sky;
+      ctx.fillRect(0, 0, w, h);
+
+      const shieldAlpha = Math.max(0.05, (state.shield / state.maxShield) * 0.28);
+      ctx.save();
+      ctx.strokeStyle = `rgba(56, 189, 248, ${shieldAlpha})`;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(w * 0.5, h + 140, Math.min(w * 0.72, 620), Math.PI * 1.12, Math.PI * 1.88);
+      ctx.stroke();
+      ctx.restore();
+
+      if (state.running && !state.paused) {
+        if (state.comboTimer > 0) {
+          state.comboTimer -= dt;
+          if (state.comboTimer <= 0) state.combo = 1;
+        }
+        state.spawnTimer -= dt;
+        if (state.spawnTimer <= 0) {
+          spawnEnemy();
+          state.spawnTimer = Math.max(0.28, (1.15 - state.wave * 0.05) * cfg.spawn);
+        }
+
+        const isShooting = state.firing || state.autoFire || state.novaActive > 0;
+        const o = getOrigin();
+        visorGlow.style.opacity = isShooting ? '1' : '0.45';
+
+        if (isShooting) {
+          const width = state.novaActive > 0 ? 90 : [0, 8, 16, 24, 36][state.beamLevel];
+          const dmg = (state.novaActive > 0 ? 999 : [0, 85, 145, 210, 320][state.beamLevel]) * dt;
+          const color = state.novaActive > 0 ? '#38ffff' : state.beamLevel >= 3 ? '#ff9900' : '#ff2a55';
+
+          ctx.save();
+          ctx.lineCap = 'round';
+          ctx.strokeStyle = color;
+          ctx.shadowColor = color;
+          ctx.shadowBlur = 24;
+          ctx.lineWidth = width;
+          ctx.beginPath();
+          ctx.moveTo(o.x, o.y);
+          ctx.lineTo(state.pointerX, state.pointerY);
+          ctx.stroke();
+
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = Math.max(3, width * 0.35);
+          ctx.beginPath();
+          ctx.moveTo(o.x, o.y);
+          ctx.lineTo(state.pointerX, state.pointerY);
+          ctx.stroke();
+          ctx.restore();
+
+          if (Math.random() < 0.35) playTone(520 + state.beamLevel * 90, 0.05, 'triangle', 0.025);
+
+          for (let i = state.enemies.length - 1; i >= 0; i--) {
+            const en = state.enemies[i];
+            const dx = state.pointerX - o.x, dy = state.pointerY - o.y;
+            const lenSq = dx * dx + dy * dy || 1;
+            const t = Math.max(0, Math.min(1, ((en.x - o.x) * dx + (en.y - o.y) * dy) / lenSq));
+            const px = o.x + t * dx, py = o.y + t * dy;
+            const dist = Math.hypot(en.x - px, en.y - py);
+            if (dist < en.r + width * 0.65) {
+              en.hp -= dmg;
+              if (Math.random() < 0.45) state.particles.push({ x: en.x, y: en.y, vx: (Math.random() - 0.5) * 180, vy: (Math.random() - 0.5) * 180, life: 0.2, color });
+              if (en.hp <= 0) {
+                if (en.type === 'cell') {
+                  state.shield = Math.min(state.maxShield, state.shield + 14);
+                  playTone(780, 0.16, 'sine', 0.08);
+                } else {
+                  state.nova = Math.min(100, state.nova + (6.5 + state.beamLevel * 0.8) * cfg.novaGain);
+                  playTone(190, 0.14, 'sawtooth', 0.05);
+                }
+                spawnExplosion(en.x, en.y, en.type === 'cell' ? '#38bdf8' : '#ff5a36', 16);
+                state.score += Math.round(en.pts * state.combo * cfg.mult);
+                state.combo = Math.min(12, state.combo + 1);
+                state.comboTimer = 2.4;
+                state.waveKills++;
+                if (state.waveKills >= state.wave * 8) { state.wave++; state.waveKills = 0; }
+                state.enemies.splice(i, 1);
+                syncHud();
+              }
+            }
+          }
+        }
+
+        if (state.novaActive > 0) state.novaActive = Math.max(0, state.novaActive - dt);
+
+        for (let i = state.enemies.length - 1; i >= 0; i--) {
+          const en = state.enemies[i];
+          en.x += en.vx * dt;
+          en.y += en.vy * dt;
+          if (en.x < 24 || en.x > w - 24) en.vx *= -1;
+
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(en.x, en.y, en.r, 0, Math.PI * 2);
+          ctx.fillStyle = en.type === 'cell' ? '#0ea5e9' : en.type === 'drone' ? '#a855f7' : en.type === 'missile' ? '#ef4444' : '#78716c';
+          ctx.fill();
+          ctx.lineWidth = 2.5;
+          ctx.strokeStyle = en.type === 'cell' ? '#bae6fd' : '#fca5a5';
+          ctx.stroke();
+          ctx.restore();
+
+          if (en.y > h - 92) {
+            if (en.type !== 'cell') {
+              state.shield -= en.type === 'meteor' ? 18 : 12;
+              state.combo = 1;
+              state.shake = 12;
+              spawnExplosion(en.x, en.y, '#ef4444', 18);
+              playTone(95, 0.25, 'square', 0.08);
+              syncHud();
+              if (state.shield <= 0) { gameOver(); break; }
+            }
+            state.enemies.splice(i, 1);
+          }
+        }
+      }
+
+      for (let i = state.shockwaves.length - 1; i >= 0; i--) {
+        const s = state.shockwaves[i];
+        s.r += 900 * dt; s.alpha -= 1.1 * dt;
+        ctx.strokeStyle = `rgba(255, 210, 120, ${Math.max(0, s.alpha)})`;
+        ctx.lineWidth = 6;
+        ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2); ctx.stroke();
+        if (s.alpha <= 0) state.shockwaves.splice(i, 1);
+      }
+
+      for (let i = state.particles.length - 1; i >= 0; i--) {
+        const p = state.particles[i];
+        p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt;
+        ctx.fillStyle = p.color;
+        ctx.globalAlpha = Math.max(0, p.life * 2);
+        ctx.fillRect(p.x - 2.5, p.y - 2.5, 5, 5);
+        ctx.globalAlpha = 1;
+        if (p.life <= 0) state.particles.splice(i, 1);
+      }
+
+      if (state.shake > 0) {
+        const sx = (Math.random() - 0.5) * state.shake;
+        const sy = (Math.random() - 0.5) * state.shake;
+        canvas.style.transform = `translate(${sx}px, ${sy}px)`;
+        state.shake = Math.max(0, state.shake - 45 * dt);
+      } else {
+        canvas.style.transform = '';
+      }
+
+      requestAnimationFrame(loop);
+    }
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
